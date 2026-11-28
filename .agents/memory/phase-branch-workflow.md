@@ -3,8 +3,8 @@ name: Phase branch workflow
 description: The project uses a feature branch for each development phase.
 ---
 
-The user uses feature branches for each phase of the project, with `main` serving as the baseline/source for the phase branches. Treat the checked-out phase branch as the active project source; do not replace it with `main`. The current Google AI Studio app is newer than the version in GitHub `main` and the Replit phase branch, so do not assume those sources match.
+The user uses feature branches for each phase of the project, with `main` serving as the baseline/source for the phase branches. The user says Google AI Studio and GitHub are in sync. The Replit `phase-1-foundation` checkout can still be older than GitHub `main`, so verify which branch the preview is serving before diagnosing a missing feature.
 
-**Why:** the user clarified that phase branches are intentional and that the live Google AI Studio app is newer than the GitHub/Replit versions.
+**Why:** the user clarified that AI Studio and GitHub are synced, and the current Replit preview was serving an older phase branch despite newer code being present on the GitHub main tracking ref.
 
-**How to apply:** inspect and preserve the current branch when building or debugging. Do not switch branches or restore `main` unless the user asks. Before syncing from AI Studio, obtain the newer source from the user or an authorized source; do not infer it from GitHub.
+**How to apply:** inspect and preserve the current branch when building or debugging. Compare the active preview branch with `main` when code appears unexpectedly old. Do not switch branches or restore `main` unless the user asks.
