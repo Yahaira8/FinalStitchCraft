@@ -62,13 +62,25 @@ function verifyMutationOrigin(req: Request, res: Response, next: NextFunction): 
   }
 
   const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host;
   const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
 
-  if (origin && host) {
+  // Hosts this app is served from. Behind Replit's preview proxy (and the Vite
+  // dev proxy) the Host header is rewritten, so also trust Replit's own domains.
+  const normalizeHost = (value: string) =>
+    value.trim().toLowerCase().replace(/:(443|80)$/, '');
+  const forwardedHosts = String(req.headers['x-forwarded-host'] || '')
+    .split(',')
+    .filter(Boolean);
+  const replitHosts = [process.env.REPLIT_DEV_DOMAIN || '', ...(process.env.REPLIT_DOMAINS || '').split(',')]
+    .filter(Boolean);
+  const allowedHosts = new Set(
+    [...forwardedHosts, req.headers.host || '', ...replitHosts].filter(Boolean).map(normalizeHost)
+  );
+
+  if (origin) {
     try {
-      const originHost = new URL(origin).host;
-      if (originHost === host) {
+      const originUrl = new URL(origin);
+      if (allowedHosts.has(normalizeHost(originUrl.host)) || allowedHosts.has(normalizeHost(originUrl.hostname))) {
         next();
         return;
       }

@@ -1,0 +1,2 @@
+- [Phase branch workflow](phase-branch-workflow.md) — user uses phase branches; preview now runs GitHub `main`; AI Studio and GitHub are kept in sync.
+- [Replit origin check](replit-origin-check.md) — sign-in POSTs failed with "Origin mismatch" behind Replit's proxy; server must trust Replit domains.
