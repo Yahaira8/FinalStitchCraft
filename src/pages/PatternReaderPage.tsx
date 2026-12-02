@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
@@ -13,6 +13,7 @@ import { Pattern, UserProject } from '../types';
 import { storageAdapter } from '../lib/storageAdapter';
 import {
   formatPartLabel,
+  getPartLineRowRanges,
   parsePatternInstructionsToParts,
   toYouTubeWatchUrl,
 } from '../lib/amigurumiMath';
@@ -35,22 +36,33 @@ const STITCH_DECODER = [
 
 export function PatternReaderPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const { user } = useAuth();
 
   const [pattern, setPattern] = useState<Pattern | null>(null);
   const [loading, setLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [matchingProjects, setMatchingProjects] = useState<UserProject[]>([]);
+  const [preferredProjectId, setPreferredProjectId] = useState<string | null>(null);
+  const [createdBannerName, setCreatedBannerName] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const [checkedRounds, setCheckedRounds] = useState<Record<string, boolean>>({});
   const [creatingProject, setCreatingProject] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [counterState, setCounterState] = useState<{ partKey: string; currentRow: number } | null>(
+    null
+  );
+  const prevCounterPartRef = useRef<string | null>(null);
+
+  const checksStorageKey = id
+    ? `stitchcraft_checked_rounds_${user?.id || 'guest'}_${id}`
+    : null;
 
   useEffect(() => {
     if (!id) return;
     let active = true;
     setLoading(true);
+    setCreatedBannerName(null);
+    setPreferredProjectId(null);
     (async () => {
       try {
         const found = await storageAdapter.getPatternById(id);
@@ -71,6 +83,19 @@ export function PatternReaderPage() {
       active = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    if (!checksStorageKey) {
+      setCheckedRounds({});
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(checksStorageKey);
+      setCheckedRounds(saved ? (JSON.parse(saved) as Record<string, boolean>) : {});
+    } catch {
+      setCheckedRounds({});
+    }
+  }, [checksStorageKey]);
 
   useEffect(() => {
     if (!user || !id) {
@@ -96,6 +121,26 @@ export function PatternReaderPage() {
       active = false;
     };
   }, [user, id]);
+
+  const partRowRanges = useMemo(() => {
+    const map: Record<string, { startRow: number; endRow: number }[]> = {};
+    if (!pattern) return map;
+    for (const [partKey, lines] of Object.entries(pattern.instructions)) {
+      map[partKey] = getPartLineRowRanges(lines);
+    }
+    return map;
+  }, [pattern]);
+
+  const handleCounterChange = useCallback(
+    (state: { partKey: string; currentRow: number }) => {
+      setCounterState(state);
+      if (prevCounterPartRef.current !== state.partKey) {
+        prevCounterPartRef.current = state.partKey;
+        setOpenSections((prev) => ({ ...prev, [state.partKey]: true }));
+      }
+    },
+    []
+  );
 
   const handleToggleFavorite = async () => {
     if (!pattern) return;
@@ -124,23 +169,39 @@ export function PatternReaderPage() {
         part_progress: parsePatternInstructionsToParts(pattern.instructions),
       });
       setMatchingProjects((prev) => [created, ...prev]);
-      navigate('/projects');
+      setPreferredProjectId(created.id);
+      setCreatedBannerName(created.project_name);
     } finally {
       setCreatingProject(false);
     }
   };
 
-  const handleProjectUpdated = (updated: UserProject) => {
+  const handleProjectUpdated = useCallback((updated: UserProject) => {
     setMatchingProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-  };
+  }, []);
 
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const toggleRoundCheck = (roundKey: string) => {
-    setCheckedRounds((prev) => ({ ...prev, [roundKey]: !prev[roundKey] }));
+    setCheckedRounds((prev) => {
+      const next = { ...prev, [roundKey]: !prev[roundKey] };
+      if (checksStorageKey) {
+        localStorage.setItem(checksStorageKey, JSON.stringify(next));
+      }
+      return next;
+    });
   };
+
+  const clearAllChecks = () => {
+    setCheckedRounds({});
+    if (checksStorageKey) {
+      localStorage.removeItem(checksStorageKey);
+    }
+  };
+
+  const hasAnyChecked = Object.values(checkedRounds).some(Boolean);
 
   if (loading) {
     return (
@@ -226,6 +287,29 @@ export function PatternReaderPage() {
           </div>
         </header>
 
+        {createdBannerName && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-secondary)]/50 bg-[var(--color-secondary)]/10 px-4 py-3 text-xs">
+            <p className="font-medium text-[var(--text-primary)]">
+              <span className="font-semibold">{createdBannerName}</span> is now linked to your row counter below—tap + to start counting right here.
+            </p>
+            <div className="flex items-center gap-3 shrink-0">
+              <Link
+                to="/projects"
+                className="font-semibold text-[var(--color-accent)] hover:underline"
+              >
+                Open Project Tracker
+              </Link>
+              <button
+                type="button"
+                onClick={() => setCreatedBannerName(null)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Media Showcase + Outbound YouTube Button (Zero Iframes) */}
         <section className="grid gap-6 md:grid-cols-2 items-stretch">
           <div className="overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] aspect-video">
@@ -291,13 +375,30 @@ export function PatternReaderPage() {
 
         {/* Dynamic Round-by-Round Written Pattern Accordions */}
         <section className="space-y-4 pb-6">
-          <h2 className="font-display text-2xl font-bold text-[var(--text-primary)]">
-            Written Pattern Instructions
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-bold text-[var(--text-primary)]">
+              Written Pattern Instructions
+            </h2>
+            {hasAnyChecked && (
+              <button
+                type="button"
+                onClick={clearAllChecks}
+                className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Clear checked steps
+              </button>
+            )}
+          </div>
 
           <div className="space-y-3">
             {Object.entries(pattern.instructions).map(([partKey, lines]) => {
               const isOpen = openSections[partKey] ?? true;
+              const ranges = partRowRanges[partKey] || [];
+              const targetLocalRow =
+                counterState && counterState.partKey === partKey
+                  ? counterState.currentRow + 1
+                  : -1;
+
               return (
                 <div
                   key={partKey}
@@ -328,31 +429,54 @@ export function PatternReaderPage() {
                       {lines.map((line, index) => {
                         const rowId = `${partKey}:${index}`;
                         const checked = Boolean(checkedRounds[rowId]);
+                        const range = ranges[index];
+                        const isActiveRound = Boolean(
+                          range &&
+                            targetLocalRow >= range.startRow &&
+                            targetLocalRow <= range.endRow
+                        );
+
                         return (
                           <li key={rowId}>
                             <button
                               type="button"
                               onClick={() => toggleRoundCheck(rowId)}
-                              className="flex w-full items-start gap-3 px-5 py-3 text-left hover:bg-[var(--bg-primary)]/50 transition-colors cursor-pointer"
+                              className={`flex w-full items-start justify-between gap-3 px-5 py-3 text-left transition-colors cursor-pointer ${
+                                isActiveRound
+                                  ? 'border-l-4 border-l-[var(--color-accent)] bg-[var(--color-accent)]/10'
+                                  : 'hover:bg-[var(--bg-primary)]/50'
+                              }`}
                             >
-                              <span
-                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
-                                  checked
-                                    ? 'border-[var(--color-secondary)] bg-[var(--color-secondary)] text-white dark:text-[#1A1D20]'
-                                    : 'border-[var(--border-color)] bg-[var(--bg-primary)]'
-                                }`}
-                              >
-                                {checked && <Check className="h-3.5 w-3.5" />}
-                              </span>
-                              <span
-                                className={`text-sm leading-relaxed ${
-                                  checked
-                                    ? 'line-through text-[var(--text-muted)]'
-                                    : 'text-[var(--text-primary)]'
-                                }`}
-                              >
-                                {line}
-                              </span>
+                              <div className="flex items-start gap-3">
+                                <span
+                                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                                    checked
+                                      ? 'border-[var(--color-secondary)] bg-[var(--color-secondary)] text-white dark:text-[#1A1D20]'
+                                      : isActiveRound
+                                      ? 'border-[var(--color-accent)] bg-[var(--bg-surface)]'
+                                      : 'border-[var(--border-color)] bg-[var(--bg-primary)]'
+                                  }`}
+                                >
+                                  {checked && <Check className="h-3.5 w-3.5" />}
+                                </span>
+                                <span
+                                  className={`text-sm leading-relaxed ${
+                                    checked
+                                      ? 'line-through text-[var(--text-muted)]'
+                                      : isActiveRound
+                                      ? 'font-medium text-[var(--text-primary)]'
+                                      : 'text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {line}
+                                </span>
+                              </div>
+
+                              {isActiveRound && (
+                                <span className="mt-0.5 shrink-0 text-xs font-semibold text-[var(--color-accent)]">
+                                  Current
+                                </span>
+                              )}
                             </button>
                           </li>
                         );
@@ -370,7 +494,9 @@ export function PatternReaderPage() {
       <FloatingRowCounter
         pattern={pattern}
         matchingProjects={matchingProjects}
+        preferredProjectId={preferredProjectId}
         onProjectUpdated={handleProjectUpdated}
+        onCounterChange={handleCounterChange}
       />
 
       <DemoAuthPromptModal

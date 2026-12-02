@@ -20,6 +20,8 @@ export function HomePage() {
   const [projects, setProjects] = useState<UserProject[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +45,7 @@ export function HomePage() {
       setFavorites([]);
       return;
     }
+    setAuthError(null);
     (async () => {
       try {
         const [projList, favList] = await Promise.all([
@@ -60,6 +63,30 @@ export function HomePage() {
       active = false;
     };
   }, [user]);
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleDemoSignIn = async () => {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      await loginWithDemo();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to sign in as Demo Crafter.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const handleToggleFavorite = async (patternId: string) => {
     if (!user) {
@@ -127,25 +154,36 @@ export function HomePage() {
             Loading your craft workspace...
           </div>
         ) : !user ? (
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                Resume your plushie projects anywhere
-              </h3>
-              <p className="mt-1 text-sm text-[var(--text-muted)]">
-                Sign in with Google or try Demo Crafter mode to track body-part rows, save favorites, and share finished makes.
-              </p>
+          <div className="space-y-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  Resume your plushie projects anywhere
+                </h3>
+                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                  Sign in with Google or try Demo Crafter mode to track body-part rows, save favorites, and share finished makes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <GoogleSignInButton onClick={handleGoogleSignIn} disabled={authBusy} />
+                <button
+                  type="button"
+                  onClick={handleDemoSignIn}
+                  disabled={authBusy}
+                  className="rounded-lg bg-[var(--color-secondary)] px-4 py-2.5 text-sm font-semibold text-white dark:text-[#1A1D20] hover:opacity-90 transition-opacity disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                >
+                  Try Demo Crafter Mode
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <GoogleSignInButton onClick={() => loginWithGoogle().catch(() => {})} />
-              <button
-                type="button"
-                onClick={() => loginWithDemo()}
-                className="rounded-lg bg-[var(--color-secondary)] px-4 py-2.5 text-sm font-semibold text-white dark:text-[#1A1D20] hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+            {authError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-200"
               >
-                Try Demo Crafter Mode
-              </button>
-            </div>
+                {authError}
+              </div>
+            )}
           </div>
         ) : activeWips.length === 0 ? (
           <div className="flex flex-col gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center sm:justify-between">

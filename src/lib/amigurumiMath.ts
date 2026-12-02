@@ -80,6 +80,29 @@ export function calculateOverallProgress(
   return Math.min(100, Math.round((currentRowsSum / totalRowsSum) * 100));
 }
 
+export function getPartLineRowRanges(
+  lines: string[]
+): { startRow: number; endRow: number }[] {
+  const ranges: { startRow: number; endRow: number }[] = [];
+  let cursor = 0;
+
+  for (const line of lines) {
+    const rangeMatch = line.trim().match(/^R(\d+)(?:-(\d+))?/i);
+    let stepCount = 1;
+    if (rangeMatch) {
+      const start = parseInt(rangeMatch[1], 10);
+      const end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : start;
+      stepCount = Math.max(1, end - start + 1);
+    }
+    const startRow = cursor + 1;
+    const endRow = cursor + stepCount;
+    ranges.push({ startRow, endRow });
+    cursor = endRow;
+  }
+
+  return ranges;
+}
+
 export function formatPartLabel(key: string): string {
   return key
     .replace(/_/g, ' ')

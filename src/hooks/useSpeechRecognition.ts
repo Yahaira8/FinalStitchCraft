@@ -18,6 +18,7 @@ interface SpeechRecognitionInstanceLike {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
+  onstart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -44,16 +45,19 @@ export function useSpeechRecognition(options: {
   const supported = Boolean(ctor);
   const [listening, setListening] = useState(false);
   const [lastCommand, setLastCommand] = useState<string | null>(null);
+  const [heardText, setHeardText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const shouldListenRef = useRef(false);
+  const handledIndexesRef = useRef<Set<number>>(new Set());
   const callbacksRef = useRef(options);
   callbacksRef.current = options;
 
   const stop = useCallback(() => {
     shouldListenRef.current = false;
     setListening(false);
+    handledIndexesRef.current.clear();
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -65,42 +69,82 @@ export function useSpeechRecognition(options: {
   const start = useCallback(() => {
     const Recognition = getSpeechRecognitionCtor();
     if (!Recognition) {
-      setError('Voice recognition unsupported in this browser.');
+      setError('Voice recognition unsupported in this browser (try Chrome or Edge).');
       return;
     }
 
     try {
       const recognition = new Recognition();
       recognition.continuous = true;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
       recognition.lang = 'en-US';
+
+      recognition.onstart = () => {
+        handledIndexesRef.current.clear();
+      };
 
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const result = event.results[i];
-          if (!result.isFinal) continue;
           const spoken = result[0]?.transcript?.trim().toLowerCase() || '';
           if (!spoken) continue;
 
-          if (spoken.includes('next') || spoken.includes('count')) {
+          setHeardText(spoken);
+
+          if (handledIndexesRef.current.has(i)) {
+            continue;
+          }
+
+          const isNext =
+            /\b(next|count|plus|add)\b/.test(spoken) ||
+            spoken === 'next' ||
+            spoken === 'count';
+          const isBack =
+            /\b(back|previous|minus|undo)\b/.test(spoken) ||
+            spoken === 'back' ||
+            spoken === 'previous';
+
+          if (isNext) {
+            handledIndexesRef.current.add(i);
             setLastCommand('Next (+1)');
+            setError(null);
             callbacksRef.current.onNext();
-          } else if (spoken.includes('back') || spoken.includes('previous')) {
+          } else if (isBack) {
+            handledIndexesRef.current.add(i);
             setLastCommand('Back (-1)');
+            setError(null);
             callbacksRef.current.onBack();
           }
         }
       };
 
       recognition.onerror = (evt) => {
+        if (evt.error === 'no-speech' || evt.error === 'aborted') {
+          return;
+        }
         if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
-          setError('Microphone permission denied.');
+          setError('Microphone permission blocked. Allow mic access or open this app in a full browser tab.');
           shouldListenRef.current = false;
           setListening(false);
+          return;
         }
+        if (evt.error === 'audio-capture') {
+          setError('No working microphone found. Check your device mic settings.');
+          shouldListenRef.current = false;
+          setListening(false);
+          return;
+        }
+        if (evt.error === 'network') {
+          setError('Browser speech service could not connect (try Chrome/Edge in a standalone tab).');
+          shouldListenRef.current = false;
+          setListening(false);
+          return;
+        }
+        setError(`Microphone error: ${evt.error}`);
       };
 
       recognition.onend = () => {
+        handledIndexesRef.current.clear();
         if (shouldListenRef.current) {
           try {
             recognition.start();
@@ -114,6 +158,9 @@ export function useSpeechRecognition(options: {
       };
 
       shouldListenRef.current = true;
+      handledIndexesRef.current.clear();
+      setHeardText(null);
+      setLastCommand(null);
       recognitionRef.current = recognition;
       recognition.start();
       setListening(true);
@@ -148,6 +195,7 @@ export function useSpeechRecognition(options: {
     supported,
     listening,
     lastCommand,
+    heardText,
     error,
     toggle,
   };
